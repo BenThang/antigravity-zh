@@ -2,14 +2,18 @@
 
 专为 macOS 版 Antigravity 客户端设计的**外置词库 + 运行时 DOM 注入 + 更新自动重挂 + 多版本 Diff 同步**汉化方案。
 
-## 一键安装（其他 Mac 设备直接运行）
+## 一键安装（macOS & Windows）
 
-在终端中执行以下任意一种方式即可自动完成克隆、打补丁、签名与更新监听安装：
-
-### 方式一：一行命令远程安装（推荐）
+### macOS（在终端中运行）
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BenThang/antigravity-zh/main/install.sh | bash
+```
+
+### Windows（在 PowerShell 中运行，无需提前装 Git）
+
+```powershell
+irm https://raw.githubusercontent.com/BenThang/antigravity-zh/main/install.ps1 | iex
 ```
 
 ### 方式二：克隆后本地安装
@@ -17,10 +21,11 @@ curl -fsSL https://raw.githubusercontent.com/BenThang/antigravity-zh/main/instal
 ```bash
 git clone https://github.com/BenThang/antigravity-zh.git
 cd antigravity-zh
-./install.sh
+./install.sh        # macOS
+# .\install.ps1     # Windows PowerShell
 ```
 
-安装完成后，**重启 Antigravity 客户端**（`Cmd + Q` 退出后重新打开）即可生效。
+安装完成后，重启 Antigravity 客户端即可生效。
 
 ---
 

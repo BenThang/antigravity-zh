@@ -9,8 +9,10 @@ const { ROOT_DIR, resolveAppPath, getAsarPath } = require('./common');
 const LABEL = 'com.antigravity.zh.watcher';
 const PLIST_PATH = path.join(os.homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
 const LOG_PATH = path.join(ROOT_DIR, 'watcher.log');
+const WIN_TASK_NAME = 'AntigravityZhAutoRepatch';
+const WIN_VBS_PATH = path.join(ROOT_DIR, 'src/cli/win-auto-repatch.vbs');
 
-function install() {
+function installMac() {
   const appPath = resolveAppPath();
   if (!appPath) {
     console.error('[antigravity-zh] 未找到 Antigravity.app，无法安装自动监听。');
@@ -57,7 +59,7 @@ function install() {
   console.log('[antigravity-zh] 监听目标:', asarPath);
 }
 
-function uninstall() {
+function uninstallMac() {
   if (fs.existsSync(PLIST_PATH)) {
     try {
       execSync(`launchctl unload "${PLIST_PATH}"`, { stdio: 'inherit' });
@@ -71,11 +73,40 @@ function uninstall() {
   }
 }
 
+function installWin() {
+  const autoRepatch = path.join(ROOT_DIR, 'src/cli/auto-repatch.js');
+  const vbs = [
+    'Set WshShell = CreateObject("WScript.Shell")',
+    `WshShell.Run """${process.execPath}"" ""${autoRepatch}""", 0, False`
+  ].join('\r\n') + '\r\n';
+  fs.writeFileSync(WIN_VBS_PATH, vbs, 'utf8');
+
+  execSync(
+    `schtasks /Create /TN "${WIN_TASK_NAME}" /TR "wscript.exe \\"${WIN_VBS_PATH}\\"" /SC MINUTE /MO 10 /F`,
+    { stdio: 'inherit' }
+  );
+  console.log('[antigravity-zh] 已安装 Windows 定时更新检查任务:', WIN_TASK_NAME);
+}
+
+function uninstallWin() {
+  try {
+    execSync(`schtasks /Delete /TN "${WIN_TASK_NAME}" /F`, { stdio: 'inherit' });
+  } catch {
+    // Ignore if task doesn't exist
+  }
+  if (fs.existsSync(WIN_VBS_PATH)) {
+    fs.unlinkSync(WIN_VBS_PATH);
+  }
+  console.log('[antigravity-zh] 已卸载 Windows 定时更新检查任务。');
+}
+
 const cmd = process.argv[2];
 if (cmd === 'install') {
-  install();
+  if (process.platform === 'win32') installWin();
+  else installMac();
 } else if (cmd === 'uninstall') {
-  uninstall();
+  if (process.platform === 'win32') uninstallWin();
+  else uninstallMac();
 } else {
   console.log('用法: node src/cli/watch-setup.js <install|uninstall>');
   process.exit(1);

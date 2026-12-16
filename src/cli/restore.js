@@ -26,10 +26,18 @@ function main() {
   }
 
   const asarPath = getAsarPath(appPath);
-  fs.copyFileSync(backupAsar, asarPath);
+  try {
+    fs.copyFileSync(backupAsar, asarPath);
+  } catch (err) {
+    if (err && (err.code === 'EBUSY' || err.code === 'EPERM') && process.platform === 'win32') {
+      console.error('[antigravity-zh] 文件被占用，请先完全退出 Antigravity 客户端后再还原。');
+      process.exit(1);
+    }
+    throw err;
+  }
   console.log('[antigravity-zh] 已恢复原版 app.asar。');
 
-  if (cfg.codesign !== false) {
+  if (cfg.codesign !== false && process.platform === 'darwin') {
     console.log('[antigravity-zh] 正在重新签名...');
     adhocCodesign(appPath);
   }

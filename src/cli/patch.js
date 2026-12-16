@@ -96,7 +96,7 @@ async function main() {
 
     fs.renameSync(tempAsar, asarPath);
 
-    if (cfg.codesign !== false) {
+    if (cfg.codesign !== false && process.platform === 'darwin') {
       console.log('[antigravity-zh] 正在进行 macOS 本地签名 (codesign)...');
       adhocCodesign(appPath);
     }
@@ -108,6 +108,10 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[antigravity-zh] 补丁安装失败:', err);
+  if (err && (err.code === 'EBUSY' || err.code === 'EPERM') && process.platform === 'win32') {
+    console.error('[antigravity-zh] 文件被占用，请先完全退出 Antigravity 客户端后再运行补丁。');
+  } else {
+    console.error('[antigravity-zh] 补丁安装失败:', err);
+  }
   process.exit(1);
 });

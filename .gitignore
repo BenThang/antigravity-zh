@@ -4,3 +4,4 @@ watcher.log
 .DS_Store
 dict/missing.json
 dict/versions/*/missing.json
+src/cli/win-auto-repatch.vbs

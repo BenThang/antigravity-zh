@@ -17,8 +17,32 @@ function readJson(filePath, fallback = {}) {
   }
 }
 
+function getAsarPath(appPath) {
+  if (!appPath) return '';
+  if (appPath.endsWith('.app')) {
+    return path.join(appPath, 'Contents', 'Resources', 'app.asar');
+  }
+  const baseDir = appPath.toLowerCase().endsWith('.exe') ? path.dirname(appPath) : appPath;
+  const winAsar = path.join(baseDir, 'resources', 'app.asar');
+  if (fs.existsSync(winAsar)) return winAsar;
+  const macAsar = path.join(baseDir, 'Contents', 'Resources', 'app.asar');
+  if (fs.existsSync(macAsar)) return macAsar;
+  return process.platform === 'win32' ? winAsar : macAsar;
+}
+
 function detectRunningAppPath() {
   try {
+    if (process.platform === 'win32') {
+      const out = execSync(
+        'powershell -NoProfile -Command "(Get-Process -Name \'Antigravity\' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path)"',
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      ).trim();
+      if (out) {
+        return path.dirname(out);
+      }
+      return null;
+    }
+
     const out = execSync('ps -eo comm', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     for (const line of out.split('\n')) {
       const idx = line.indexOf('/Antigravity.app/Contents/MacOS/Antigravity');
@@ -27,9 +51,29 @@ function detectRunningAppPath() {
       }
     }
   } catch {
-    // Ignore ps failure
+    // Ignore process inspection failure
   }
   return null;
+}
+
+function collectWindowsCandidates() {
+  const dirs = [];
+  const localAppData = process.env.LOCALAPPDATA;
+  const programFiles = process.env.ProgramFiles;
+  const programFilesX86 = process.env['ProgramFiles(x86)'];
+
+  if (localAppData) {
+    dirs.push(path.join(localAppData, 'Programs', 'Antigravity'));
+    dirs.push(path.join(localAppData, 'Programs', 'antigravity'));
+    dirs.push(path.join(localAppData, 'Antigravity'));
+  }
+  if (programFiles) {
+    dirs.push(path.join(programFiles, 'Antigravity'));
+  }
+  if (programFilesX86) {
+    dirs.push(path.join(programFilesX86, 'Antigravity'));
+  }
+  return dirs;
 }
 
 function resolveAppPath() {
@@ -41,24 +85,27 @@ function resolveAppPath() {
   if (cfg.autoDetectApp !== false) {
     const running = detectRunningAppPath();
     if (running) candidates.push(running);
-    candidates.push('/Applications/Antigravity.app');
-    if (process.env.HOME) {
-      candidates.push(path.join(process.env.HOME, 'Applications/Antigravity.app'));
+    if (process.platform === 'win32') {
+      candidates.push(...collectWindowsCandidates());
+    } else {
+      candidates.push('/Applications/Antigravity.app');
+      if (process.env.HOME) {
+        candidates.push(path.join(process.env.HOME, 'Applications', 'Antigravity.app'));
+      }
     }
   }
   for (const p of candidates) {
-    if (p && fs.existsSync(path.join(p, 'Contents/Resources/app.asar'))) {
+    if (p && fs.existsSync(getAsarPath(p))) {
       return p;
     }
   }
   return null;
 }
 
-function getAsarPath(appPath) {
-  return path.join(appPath, 'Contents/Resources/app.asar');
-}
-
 function adhocCodesign(appPath) {
+  if (process.platform !== 'darwin') {
+    return;
+  }
   execSync(`codesign --force --deep --sign - "${appPath}"`, { stdio: 'inherit' });
 }
 
