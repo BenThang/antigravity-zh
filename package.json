@@ -1,0 +1,17 @@
+{
+  "name": "antigravity-zh",
+  "version": "1.0.0",
+  "description": "Self-hosted, update-resilient Chinese localization patch for Antigravity Desktop Client",
+  "private": true,
+  "scripts": {
+    "patch": "node src/cli/patch.js",
+    "restore": "node src/cli/restore.js",
+    "status": "node src/cli/status.js",
+    "sync": "node src/cli/sync-version.js",
+    "watch:install": "node src/cli/watch-setup.js install",
+    "watch:uninstall": "node src/cli/watch-setup.js uninstall"
+  },
+  "dependencies": {
+    "@electron/asar": "^3.2.18"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "appPath": "",
+  "autoDetectApp": true,
+  "codesign": true,
+  "collectMissing": true,
+  "debug": false
+}

@@ -1,0 +1,6 @@
+node_modules/
+backups/
+watcher.log
+.DS_Store
+dict/missing.json
+dict/versions/*/missing.json
