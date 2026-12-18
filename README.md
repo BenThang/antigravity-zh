@@ -39,6 +39,7 @@ cd antigravity-zh
 4. **多版本词库与 Diff 同步**：内置 `meta.appVersion` 版本标记与 `dict/versions/<version>/` 归档目录，运行时自动按客户端版本号匹配词库；可通过 `npm run sync` 对比不同版本词库差异并同步。
 5. **未翻译词条自动采集**：开启 `collectMissing: true` 后，使用过程中遇到的未翻译文本会自动去重写入 `dict/missing.json`。
 6. **更新自动重挂**：通过 macOS `launchd` 监听 `app.asar` 变化，客户端更新后后台自动重新注入 Loader。
+7. **macOS 自更新与菜单接管**：由于修改 `app.asar` 并本地 ad-hoc 重签会使官方 Squirrel.Mac 自动更新校验失败，macOS 下已接管菜单栏 `Check for Updates`（检查更新），也可在终端运行 `npm run update`。更新流程会校验官方清单 SHA-512 与 Google LLC Developer ID 签名，替换应用并自动重新打补丁（若 `/Applications/Antigravity.app` 需要权限会弹出原生管理员密码框）。
 
 ## 常用维护命令
 
@@ -48,6 +49,10 @@ npm run status
 
 # 手动重新打补丁（会自动备份原版 app.asar 并重签名）
 npm run patch
+
+# macOS：检查并安装官方更新（校验官方签名并自动重新汉化）
+npm run update
+npm run update -- --check
 
 # 版本识别、Diff 对比与快照同步
 npm run sync

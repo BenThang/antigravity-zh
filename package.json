@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "patch": "node src/cli/patch.js",
+    "update": "node src/cli/update.js",
     "restore": "node src/cli/restore.js",
     "status": "node src/cli/status.js",
     "sync": "node src/cli/sync-version.js",

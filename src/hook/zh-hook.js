@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -110,27 +111,38 @@ function translateMenuLabel(rawLabel, role, exact) {
   return rawLabel;
 }
 
-function translateMenuTemplate(template, menuDict) {
+function isCheckForUpdatesItem(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.id === 'check-for-updates') return true;
+  const label = String(item.label || '').replace(/&/g, '').trim();
+  return /^(Check for Updates(\.\.\.)?|检查更新(\.\.\.)?|Restart to Update|重启以更新)$/i.test(label);
+}
+
+function translateMenuTemplate(template, menuDict, updateClickHandler) {
   if (!Array.isArray(template)) return template;
   const exact = (menuDict && menuDict.exact) || {};
   return template.map((item) => {
     if (!item || typeof item !== 'object') return item;
     const copy = { ...item };
+    const shouldBindUpdate = updateClickHandler && isCheckForUpdatesItem(copy);
     const translated = translateMenuLabel(copy.label, copy.role, exact);
     if (translated) {
       copy.label = translated;
+    }
+    if (shouldBindUpdate) {
+      copy.click = updateClickHandler;
     }
     if (typeof copy.toolTip === 'string' && exact[copy.toolTip]) {
       copy.toolTip = exact[copy.toolTip];
     }
     if (Array.isArray(copy.submenu)) {
-      copy.submenu = translateMenuTemplate(copy.submenu, menuDict);
+      copy.submenu = translateMenuTemplate(copy.submenu, menuDict, updateClickHandler);
     }
     return copy;
   });
 }
 
-function cloneAndTranslateMenuItems(items, menuDict) {
+function cloneAndTranslateMenuItems(items, menuDict, updateClickHandler) {
   if (!Array.isArray(items)) return [];
   const exact = (menuDict && menuDict.exact) || {};
   return items.map((item) => {
@@ -146,7 +158,9 @@ function cloneAndTranslateMenuItems(items, menuDict) {
     if (item.toolTip) {
       out.toolTip = exact[item.toolTip] || item.toolTip;
     }
-    if (typeof item.click === 'function') {
+    if (updateClickHandler && isCheckForUpdatesItem(item)) {
+      out.click = updateClickHandler;
+    } else if (typeof item.click === 'function') {
       out.click = item.click;
     }
 
@@ -156,7 +170,7 @@ function cloneAndTranslateMenuItems(items, menuDict) {
     }
 
     if (item.submenu && Array.isArray(item.submenu.items)) {
-      out.submenu = cloneAndTranslateMenuItems(item.submenu.items, menuDict);
+      out.submenu = cloneAndTranslateMenuItems(item.submenu.items, menuDict, updateClickHandler);
     }
     return out;
   });
@@ -187,7 +201,7 @@ function installHook() {
   global.__AGY_ZH_HOOK_INSTALLED__ = true;
 
   const electron = require('electron');
-  const { app, Menu } = electron;
+  const { app, Menu, dialog } = electron;
 
   const getAppVersion = () => {
     try {
@@ -196,6 +210,89 @@ function installHook() {
       return '';
     }
   };
+
+  let updateClickHandler = null;
+  if (process.platform === 'darwin') {
+    const updater = require('../cli/update');
+    let isCheckingUpdate = false;
+
+    const handleCheckForUpdates = async () => {
+      if (isCheckingUpdate) {
+        if (dialog && typeof dialog.showMessageBox === 'function') {
+          dialog.showMessageBox({
+            type: 'info',
+            title: '检查更新',
+            message: '正在检查或准备更新，请稍候...'
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      isCheckingUpdate = true;
+      try {
+        const nodeBin = updater.findNodeBinary();
+        if (!nodeBin) {
+          await dialog.showMessageBox({
+            type: 'error',
+            title: '无法启动自动更新',
+            message: '未检测到 Node.js 环境',
+            detail: '请先安装 Node.js，或在 ~/.antigravity-zh/config.json 中设置 nodePath。'
+          });
+          return;
+        }
+
+        const info = await updater.checkForUpdate();
+        if (!info.hasUpdate) {
+          await dialog.showMessageBox({
+            type: 'info',
+            title: '检查更新',
+            message: '当前已是最新版本',
+            detail: `当前版本：v${info.currentVersion}`
+          });
+          return;
+        }
+
+        const { response } = await dialog.showMessageBox({
+          type: 'question',
+          title: '发现新版本',
+          buttons: ['立即更新', '取消'],
+          defaultId: 0,
+          cancelId: 1,
+          message: `发现新版本 v${info.latestVersion}`,
+          detail: `当前版本：v${info.currentVersion}\n\n将校验官方 Google 签名、替换应用并自动重新打上汉化补丁。更新过程中可能需要输入一次管理员密码。`
+        });
+        if (response !== 0) return;
+
+        const { tmpDir, stagedApp } = await updater.stageAndVerifyUpdate(info);
+        updater.spawnDetachedInstaller({
+          appPath: info.appPath,
+          tmpDir,
+          stagedApp,
+          waitPid: process.pid,
+          nodeBin,
+          relaunch: true,
+          currentUser: os.userInfo().username
+        });
+        app.quit();
+      } catch (err) {
+        console.error('[antigravity-zh] update error:', err);
+        if (dialog && typeof dialog.showMessageBox === 'function') {
+          await dialog.showMessageBox({
+            type: 'error',
+            title: '更新失败',
+            message: '检查或准备更新时出错',
+            detail: err && err.message ? err.message : String(err)
+          }).catch(() => {});
+        }
+      } finally {
+        isCheckingUpdate = false;
+      }
+    };
+
+    updateClickHandler = () => {
+      handleCheckForUpdates();
+    };
+  }
 
   // 1. Hook Menu.buildFromTemplate & Menu.setApplicationMenu
   if (Menu) {
@@ -209,7 +306,7 @@ function installHook() {
     if (origBuild) {
       Menu.buildFromTemplate = function patchedBuildFromTemplate(template) {
         const menuDict = loadMergedMenuDict(getAppVersion());
-        return origBuild(translateMenuTemplate(template, menuDict));
+        return origBuild(translateMenuTemplate(template, menuDict, updateClickHandler));
       };
     }
 
@@ -220,7 +317,7 @@ function installHook() {
         }
         try {
           const menuDict = loadMergedMenuDict(getAppVersion());
-          const translatedTemplate = cloneAndTranslateMenuItems(menu.items, menuDict);
+          const translatedTemplate = cloneAndTranslateMenuItems(menu.items, menuDict, updateClickHandler);
           const localizedMenu = origBuild(translatedTemplate);
           return origSetAppMenu(localizedMenu);
         } catch (err) {
@@ -228,6 +325,43 @@ function installHook() {
           return origSetAppMenu(menu);
         }
       };
+    }
+
+    if (updateClickHandler && Menu.prototype) {
+      const patchDynamicMenuItem = (item) => {
+        if (!item || typeof item !== 'object') return;
+        try {
+          const menuDict = loadMergedMenuDict(getAppVersion());
+          const exact = (menuDict && menuDict.exact) || {};
+          const shouldBind = isCheckForUpdatesItem(item);
+          const translated = translateMenuLabel(item.label, item.role, exact);
+          if (translated && translated !== item.label) {
+            item.label = translated;
+          }
+          if (shouldBind && !item.__agyZhUpdateBound) {
+            item.click = updateClickHandler;
+            item.__agyZhUpdateBound = true;
+          }
+        } catch (err) {
+          console.error('[antigravity-zh] dynamic menu item patch error:', err);
+        }
+      };
+
+      if (typeof Menu.prototype.insert === 'function') {
+        const origInsert = Menu.prototype.insert;
+        Menu.prototype.insert = function patchedInsert(pos, menuItem) {
+          patchDynamicMenuItem(menuItem);
+          return origInsert.call(this, pos, menuItem);
+        };
+      }
+
+      if (typeof Menu.prototype.append === 'function') {
+        const origAppend = Menu.prototype.append;
+        Menu.prototype.append = function patchedAppend(menuItem) {
+          patchDynamicMenuItem(menuItem);
+          return origAppend.call(this, menuItem);
+        };
+      }
     }
   }
 
